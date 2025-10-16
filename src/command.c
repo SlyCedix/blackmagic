@@ -95,6 +95,7 @@ static bool cmd_debug_bmp(target_s *target, int argc, const char **argv);
 #if CONFIG_BMDA == 1
 static bool cmd_shutdown_bmda(target_s *target, int argc, const char **argv);
 #endif
+bool lmi_cmd_recover(target_s *target, int argc, const char **argv);
 
 #ifdef _MSC_VER
 #define strtok_r strtok_s
@@ -150,6 +151,7 @@ const command_s cmd_list[] = {
 #if CONFIG_BMDA == 1
 	{"shutdown_bmda", cmd_shutdown_bmda, "Tell the BMDA server to shut down when the GDB connection closes"},
 #endif
+	{"recover", lmi_cmd_recover, "Execute LMI recovery/erase sequence"},
 	{NULL, NULL, NULL},
 };
 

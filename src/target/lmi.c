@@ -34,6 +34,8 @@
 #include "target.h"
 #include "target_internal.h"
 #include "cortexm.h"
+#include "swd.h"
+#include "adiv5.h"
 
 #define LMI_SRAM_BASE        0x20000000U
 #define LMI_STUB_BUFFER_BASE ALIGN(LMI_SRAM_BASE + sizeof(lmi_flash_write_stub), 4U)
@@ -104,8 +106,17 @@ static const uint16_t lmi_flash_write_stub[] = {
 #include "flashstub/lmi.stub"
 };
 
+bool lmi_cmd_recover(target_s *target, int argc, const char **argv);
+
+const command_s lmi_cmd_list[] = {
+	{"recover", lmi_cmd_recover, "Execute LMI recovery/erase sequence"},
+	{NULL, NULL, NULL},
+};
+
 static bool lmi_flash_erase(target_flash_s *flash, target_addr_t addr, size_t len);
 static bool lmi_flash_write(target_flash_s *flash, target_addr_t dest, const void *src, size_t len);
+
+static bool lmi_recover(void);
 
 static void lmi_add_flash(target_s *target, size_t length)
 {
@@ -230,4 +241,112 @@ static bool lmi_flash_write(target_flash_s *flash, target_addr_t dest, const voi
 		return false;
 
 	return cortexm_run_stub(target, LMI_SRAM_BASE, dest, LMI_STUB_BUFFER_BASE, len, 0) == 0;
+}
+
+static bool lmi_recover(void) {
+	DEBUG_INFO("Running LMI Recovery sequence.\n");
+
+	adiv5_debug_port_s *dp = calloc(1, sizeof(*dp));
+	if (!dp) { /* calloc failed: heap exhaustion */
+		DEBUG_ERROR("calloc: failed in %s\n", __func__);
+		return false;
+	}
+
+	dp->write_no_check = adiv5_swd_write_no_check;
+	dp->read_no_check = adiv5_swd_read_no_check;
+	dp->dp_read = adiv5_swd_read;
+	dp->low_access = adiv5_swd_raw_access;
+	dp->error = adiv5_swd_clear_error;
+	dp->abort = adiv5_swd_abort;
+
+#if CONFIG_BMDA == 0
+	swdptap_init();
+#else
+	if (!bmda_swd_dp_init(dp)) {
+		free(dp);
+		return false;
+	}
+#endif
+
+	// step 1
+	platform_nrst_set_val(true);
+	
+	// step 2
+	platform_target_set_power(true);
+
+	platform_target_clk_output_enable(true);
+
+	platform_delay(1);
+
+	// step 3
+	swd_proc.seq_out(0xffffffffU, 32U);
+	swd_proc.seq_out(0xffffffffU, 32U);
+	swd_proc.seq_out(ADIV5_JTAG_TO_SWD_SELECT_SEQUENCE, 16U);
+
+	// step 4
+	swd_proc.seq_out(0xffffffffU, 32U);
+	swd_proc.seq_out(0xffffffffU, 32U);
+	swd_proc.seq_out(ADIV5_SWD_TO_JTAG_SELECT_SEQUENCE, 16U);
+
+	// step 5
+	swd_proc.seq_out(0xffffffffU, 32U);
+	swd_proc.seq_out(0xffffffffU, 32U);
+	swd_proc.seq_out(ADIV5_JTAG_TO_SWD_SELECT_SEQUENCE, 16U);
+
+	// step 6
+	swd_proc.seq_out(0xffffffffU, 32U);
+	swd_proc.seq_out(0xffffffffU, 32U);
+	swd_proc.seq_out(ADIV5_SWD_TO_JTAG_SELECT_SEQUENCE, 16U);
+
+	// step 7
+	swd_proc.seq_out(0xffffffffU, 32U);
+	swd_proc.seq_out(0xffffffffU, 32U);
+	swd_proc.seq_out(ADIV5_JTAG_TO_SWD_SELECT_SEQUENCE, 16U);
+
+	// step 8
+	swd_proc.seq_out(0xffffffffU, 32U);
+	swd_proc.seq_out(0xffffffffU, 32U);
+	swd_proc.seq_out(ADIV5_SWD_TO_JTAG_SELECT_SEQUENCE, 16U);
+
+	// step 9
+	swd_proc.seq_out(0xffffffffU, 32U);
+	swd_proc.seq_out(0xffffffffU, 32U);
+	swd_proc.seq_out(ADIV5_JTAG_TO_SWD_SELECT_SEQUENCE, 16U);
+
+	// step 10
+	swd_proc.seq_out(0xffffffffU, 32U);
+	swd_proc.seq_out(0xffffffffU, 32U);
+	swd_proc.seq_out(ADIV5_SWD_TO_JTAG_SELECT_SEQUENCE, 16U);
+
+	// step 11
+	swd_proc.seq_out(0xffffffffU, 32U);
+	swd_proc.seq_out(0xffffffffU, 32U);
+	swd_proc.seq_out(ADIV5_JTAG_TO_SWD_SELECT_SEQUENCE, 16U);
+
+	// step 12
+	swd_proc.seq_out(0xffffffffU, 32U);
+	swd_proc.seq_out(0xffffffffU, 32U);
+	swd_proc.seq_out(ADIV5_SWD_TO_JTAG_SELECT_SEQUENCE, 16U);
+
+	platform_target_clk_output_enable(false);
+	
+	// step 13
+	platform_nrst_set_val(false);
+
+	// step 14
+	platform_delay(400);
+
+	// step 15
+	platform_target_set_power(false);
+	platform_delay(1);
+	platform_target_set_power(true);
+
+	return true;
+}
+
+bool lmi_cmd_recover(target_s *target, int argc, const char **argv) {
+	(void)target;
+	(void)argc;
+	(void)argv;
+	return lmi_recover();
 }
